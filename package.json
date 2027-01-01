@@ -3,7 +3,9 @@
   "bugs": {
     "url": "https://github.com/AustP/react-flux/issues"
   },
-  "dependencies": {},
+  "dependencies": {
+    "memoize-one": "^6.0.0"
+  },
   "description": "A React flux implementation with a focus on side-effects and global state.",
   "devDependencies": {
     "@testing-library/react": "^10.2.1",
