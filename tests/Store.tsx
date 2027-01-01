@@ -190,6 +190,120 @@ describe('Store', () => {
       expect(selector.mock.calls[0][1]).toBe('lightweavers');
       expect(memberCount).toBe(1);
     });
+
+    test('that are memoized', async () => {
+      const memoStore = flux.addStore('memoSelectors', {
+        count: 0,
+        file: { name: 'a.txt' },
+      });
+      const createUrl = jest.fn((file: { name: string }) => ({
+        url: `blob:${file.name}`,
+      }));
+
+      memoStore.addSelector(
+        'fileUrl',
+        (state) => state.file,
+        (file) => createUrl(file),
+      );
+
+      const first = memoStore.selectState('fileUrl');
+      const second = memoStore.selectState('fileUrl');
+      expect(first).toEqual({ url: 'blob:a.txt' });
+      expect(second).toBe(first);
+      expect(createUrl).toHaveBeenCalledTimes(1);
+
+      // Updating an unrelated property should keep the memoized result
+      memoStore.register('memoSelectors/increment', () => (state) => ({
+        ...state,
+        count: state.count + 1,
+      }));
+      await flux.dispatch('memoSelectors/increment');
+      expect(memoStore.selectState('fileUrl')).toBe(first);
+      expect(createUrl).toHaveBeenCalledTimes(1);
+
+      // Updating the selected property should recompute once
+      memoStore.register(
+        'memoSelectors/setFile',
+        (dispatch, file: { name: string }) => (state) => ({
+          ...state,
+          file,
+        }),
+      );
+      await flux.dispatch('memoSelectors/setFile', { name: 'b.txt' });
+
+      const third = memoStore.selectState('fileUrl');
+      const fourth = memoStore.selectState('fileUrl');
+      expect(third).toEqual({ url: 'blob:b.txt' });
+      expect(third).not.toBe(first);
+      expect(fourth).toBe(third);
+      expect(createUrl).toHaveBeenCalledTimes(2);
+    });
+
+    test('that are memoized with parameters', () => {
+      const format = jest.fn(
+        (order: Order, prefix: string) => `${prefix}: ${order.members[0]}`,
+      );
+      radiantsStore.addSelector(
+        'formattedWindrunner',
+        (state) => state.windrunners,
+        format,
+      );
+
+      expect(radiantsStore.selectState('formattedWindrunner', 'Captain')).toBe(
+        'Captain: Kaladin Stormblessed',
+      );
+      expect(radiantsStore.selectState('formattedWindrunner', 'Captain')).toBe(
+        'Captain: Kaladin Stormblessed',
+      );
+      expect(format).toHaveBeenCalledTimes(1);
+
+      expect(radiantsStore.selectState('formattedWindrunner', 'Radiant')).toBe(
+        'Radiant: Kaladin Stormblessed',
+      );
+      expect(format).toHaveBeenCalledTimes(2);
+    });
+
+    test('that are memoized when used via useState', async () => {
+      const hookStore = flux.addStore('memoHook', {
+        label: 'initial',
+        unrelated: 0,
+      });
+      hookStore.register('memoHook/bump', () => (state) => ({
+        ...state,
+        unrelated: state.unrelated + 1,
+      }));
+      hookStore.register(
+        'memoHook/setLabel',
+        (dispatch, label: string) => (state) => ({
+          ...state,
+          label,
+        }),
+      );
+
+      const transform = jest.fn((label: string) => ({ text: `Label: ${label}` }));
+      hookStore.addSelector('formattedLabel', (state) => state.label, transform);
+
+      function SummaryComponent() {
+        const summary = hookStore.useState('formattedLabel') as {
+          text: string;
+        };
+        return <span>{summary.text}</span>;
+      }
+
+      render(<SummaryComponent />);
+      expect(screen.getByText('Label: initial')).toBeDefined();
+      expect(transform).toHaveBeenCalledTimes(1);
+
+      // Unrelated state change re-renders the hook without recomputing
+      await act(() => flux.dispatch('memoHook/bump'));
+      expect(screen.getByText('Label: initial')).toBeDefined();
+      expect(transform).toHaveBeenCalledTimes(1);
+
+      // Selected slice change recomputes once
+      await act(() => flux.dispatch('memoHook/setLabel', 'updated'));
+      expect(screen.getByText('Label: updated')).toBeDefined();
+      expect(transform).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('accessing the state', () => {

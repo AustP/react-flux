@@ -1,3 +1,5 @@
+import memoizeOne from 'memoize-one';
+
 import { EventObject } from './flux';
 import stateManager, { State } from './stateManager';
 
@@ -5,8 +7,9 @@ type DispatchCallback = (
   event: string,
   ...payload: any[]
 ) => Promise<EventObject>;
+type MemoizedSelector<T> = (value: T, ...args: any[]) => unknown;
 type Reducer<T extends State> = (state: T) => State;
-type Selector<T extends State> = (state: T, ...args: any[]) => unknown;
+type Selector<T extends State, R = unknown> = (state: T, ...args: any[]) => R;
 type SideEffect<T extends State> = {
   promise: Promise<Reducer<T> | EventObject | void>;
   store: Store<T>;
@@ -130,11 +133,29 @@ export default class Store<S extends State> {
   }
 
   /**
-   * Adds a selector to normalize the data that is being selected
+   * Adds a selector to normalize the data that is being selected. If a third
+   * function is provided, it is memoized with memoize-one and called with the
+   * result of the selector.
    */
-  addSelector(property: string, selector: Selector<S>): void {
+  addSelector(property: string, selector: Selector<S>): void;
+  addSelector<T>(
+    property: string,
+    selector: Selector<S, T>,
+    memoizedSelector: MemoizedSelector<T>,
+  ): void;
+  addSelector<T>(
+    property: string,
+    selector: Selector<S, T>,
+    memoizedSelector?: MemoizedSelector<T>,
+  ): void {
     assertPropertyFormat(property);
-    this.selectors[property] = selector;
+    if (memoizedSelector) {
+      const memoized = memoizeOne(memoizedSelector);
+      this.selectors[property] = (state: S, ...args: any[]) =>
+        memoized(selector(state, ...args), ...args);
+    } else {
+      this.selectors[property] = selector;
+    }
   }
 
   /**
@@ -244,7 +265,9 @@ export default class Store<S extends State> {
 
 export {
   DispatchCallback,
+  MemoizedSelector,
   Reducer,
+  Selector,
   SideEffect,
   SideEffectRunner,
   UnregisterCallback,

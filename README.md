@@ -374,16 +374,17 @@ store.register('flux/error', (event, error, ...payload)) {
 When storing state in a store, we often want to prevent duplication of information. Additionally, we may want to perform memoization to prevent expensive function calls. This is where selectors enter the picture. In our authentication system, the token that we are storing is a [JWT](https://jwt.io/introduction/). For this example, assume that our JWT has the user's name and ID as part of it's payload. Let us now add selectors to our store to make it so we can easily access the user's name:
 
 ```(ts)
-import _jwtDecode from 'jwt-decode';
-import memoize from 'memoize-one';
+import jwtDecode from 'jwt-decode';
 
-const jwtDecode = memoize(_jwtDecode);
-
-store.addSelector('tokenObject', ({ token }) => token ? jwtDecode(token) : {});
+store.addSelector(
+  'tokenObject',
+  ({ token }) => token,
+  (token) => (token ? jwtDecode(token) : {}),
+);
 store.addSelector('name', () => store.selectState('tokenObject').name);
 ```
 
-Here you can see that we first make a memoized version of `_jwtDecode` so if the token doesn't change, then we can access the token object instantly. Next, we add a selector for `tokenObject`. If a token is in the store, this selector will return a token object from it. Finally, we add a selector for `name`. Notice that this selector uses our previous selector to access the token object and return the value specified by the name property. We can now access the user's name but our store's state is still only holding the initial token string.
+Here you can see that we pass an optional third function to `addSelector`, which is automatically memoized with [memoize-one](https://github.com/alexreardon/memoize-one) and called with the result of the second function. If `token` hasn't changed, we get the cached token object instantly without calling `jwtDecode` again. Finally, we add a selector for `name`. Notice that this selector uses our previous selector to access the token object and return the value specified by the name property. We can now access the user's name but our store's state is still only holding the initial token string.
 
 Selectors can even take additional arguments if needs be. Continuing our example, what if we had multiple properties in the JWT payload that we wanted to access? It might be easier to make a generic selector and pass in the property that we want to access:
 
